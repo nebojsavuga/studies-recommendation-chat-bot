@@ -1,3 +1,12 @@
+## Scraping data
+
+Run the scraper with:
+
+```bash
+python scraper.py --course-links data_scraping/course_links.txt \
+                   --course-links-with-modules data_scraping/course_links_with_modules.txt \
+                   --output data_scraping/course_data.json
+```
 
 ## Creation of ontology
 
