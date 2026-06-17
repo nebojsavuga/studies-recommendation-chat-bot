@@ -10,7 +10,7 @@ option = webdriver.ChromeOptions()
 driver = webdriver.Chrome(options=option)
 
 
-def load_course_links(file_name):
+def load_course_links(file_name: str):
     links = []
     with open(file_name, "r") as file:
         for line in file:
@@ -19,13 +19,13 @@ def load_course_links(file_name):
     return links
 
 
-def get_course_name(soup):
-    names = soup.findAll("h2", class_="elementor-heading-title elementor-size-default")
+def get_course_name(course_page):
+    names = course_page.find_all("h2", class_="elementor-heading-title elementor-size-default")
     return names[1].get_text(strip=True) if len(names) > 1 else "Unknown"
 
 
-def get_modules(soup):
-    modules = soup.findAll("p", id="grupe-stud")
+def get_modules(course_page):
+    modules = course_page.find_all("p", id="grupe-stud")
     module_dict = {}
 
     for module in modules:
@@ -38,30 +38,30 @@ def get_modules(soup):
     return module_dict
 
 
-def get_subjects(soup):
-    courses = soup.findAll("a", id="viewPredmetA_00_17_A320")
+def get_subjects(course_page):
+    courses = course_page.find_all("a", id="viewPredmetA_00_17_A320")
     subjects = []
     for course in courses:
         subject_data = {}
         subject_data["ime"] = course.text.strip()
 
-        # Retrieve goal, outcome, and content via Selenium
-        subject_data["cilj"], subject_data["ishod"], subject_data["sadrzaj"] = (
+        # Retrieve goal, outcome, content and teaching methods via Selenium
+        subject_data["cilj"], subject_data["ishod"], subject_data["sadrzaj"], subject_data["metode_izvodjenja_nastave"] = (
             retrieve_information_about_subject(course.get("href"))
         )
         subjects.append(subject_data)
     return subjects
 
 
-def get_subjects_including_modules(modules_dict, soup):
+def get_subjects_including_modules(modules_dict, course_page):
     subjects = []
-    courses = soup.findAll("a", id="viewPredmetA_00_17_A320")
+    courses = course_page.find_all("a", id="viewPredmetA_00_17_A320")
     for course in courses:
         link = course["href"]
         if link not in modules_dict:
             subject_data = {}
             subject_data["ime"] = course.text.strip()
-            subject_data["cilj"], subject_data["ishod"], subject_data["sadrzaj"] = (
+            subject_data["cilj"], subject_data["ishod"], subject_data["sadrzaj"], subject_data["metode_izvodjenja_nastave"] = (
                 retrieve_information_about_subject(link)
             )
             subjects.append(subject_data)
@@ -69,7 +69,7 @@ def get_subjects_including_modules(modules_dict, soup):
             response = requests.get(link)
             if response.status_code == 200:
                 soup_module = BeautifulSoup(response.text, "html.parser")
-                courses_in_module = soup_module.findAll(
+                courses_in_module = soup_module.find_all(
                     "a", id="viewPredmetA_00_17_A320"
                 )
                 for course_in_module in courses_in_module:
@@ -84,6 +84,7 @@ def get_subjects_including_modules(modules_dict, soup):
                             subject_data["cilj"],
                             subject_data["ishod"],
                             subject_data["sadrzaj"],
+                            subject_data["metode_izvodjenja_nastave"],
                         ) = retrieve_information_about_subject(link)
                         subjects.append(subject_data)
             else:
@@ -96,24 +97,29 @@ def retrieve_information_about_subject(subject_link):
     driver.get(subject_link)
     wait = WebDriverWait(driver, 30)
 
-    # Wait for and retrieve goal
+    # Goal
     wait.until(EC.presence_of_element_located((By.ID, "e-n-tab-content-1111")))
     goal_content = driver.find_element(By.ID, "e-n-tab-content-1111").text
 
-    # Wait for and retrieve outcome
+    # Outcome
     outcome_button = driver.find_element(By.ID, "e-n-tabs-title-1113")
     outcome_button.click()
     wait.until(EC.presence_of_element_located((By.ID, "e-n-tab-content-1113")))
     outcome_content = driver.find_element(By.ID, "e-n-tab-content-1113").text
 
-    # Wait for and retrieve content
+    # Content
     content_button = driver.find_element(By.ID, "e-n-tabs-title-1114")
     content_button.click()
     wait.until(EC.presence_of_element_located((By.ID, "e-n-tab-content-1114")))
-    content = driver.find_element(By.ID, "e-n-tab-content-1114").text
+    content_content = driver.find_element(By.ID, "e-n-tab-content-1114").text
 
-    return goal_content, outcome_content, content
+    # Teaching methods
+    methods_button = driver.find_element(By.ID, "e-n-tabs-title-1115")
+    methods_button.click()
+    wait.until(EC.presence_of_element_located((By.ID, "e-n-tab-content-1115")))
+    methods_content = driver.find_element(By.ID, "e-n-tab-content-1115").text
 
+    return goal_content, outcome_content, content_content, methods_content
 
 def get_basic_course_info(soup):
     panels = soup.find_all("div", class_="panel-body")
@@ -131,55 +137,46 @@ def get_basic_course_info(soup):
 
 
 if __name__ == "__main__":
-    links = load_course_links("data/course_links.txt")
+    links = load_course_links("data_scraping/course_links.txt")
     all_courses_data = {}
 
     for link in links:
         response = requests.get(link)
 
         if response.status_code == 200:
-            soup = BeautifulSoup(response.text, "html.parser")
-
-            # Getting course name
-            course_name = get_course_name(soup)
+            course_page = BeautifulSoup(response.text, "html.parser")
+            course_name = get_course_name(course_page)
             print(course_name)
 
-            # Getting basic course info
-            basic_course_info = get_basic_course_info(soup)
+            basic_course_info = get_basic_course_info(course_page)
+            subjects = get_subjects(course_page)
 
-            # Getting all subjects and related information
-            subjects = get_subjects(soup)
-
-            # Construct the final JSON structure
             course_data = {course_name: {**basic_course_info, "Predmeti": subjects}}
             all_courses_data.update(course_data)
 
         else:
             print(f"Error loading page: {link}")
 
-    links_modules = load_course_links("data/course_links_with_modules.txt")
+    links_modules = load_course_links("data_scraping/course_links_with_modules.txt")
 
     for link in links_modules:
         response = requests.get(link)
 
         if response.status_code == 200:
-            soup = BeautifulSoup(response.text, "html.parser")
+            course_page = BeautifulSoup(response.text, "html.parser")
 
-            # Getting course name
-            course_name = get_course_name(soup)
+            course_name = get_course_name(course_page)
+            basic_course_info = get_basic_course_info(course_page)
 
-            # Getting basic course info
-            basic_course_info = get_basic_course_info(soup)
-
-            modules_dict = get_modules(soup)
-            subjects = get_subjects_including_modules(modules_dict, soup)
+            modules_dict = get_modules(course_page)
+            subjects = get_subjects_including_modules(modules_dict, course_page)
 
             course_data = {course_name: {**basic_course_info, "Predmeti": subjects}}
             all_courses_data.update(course_data)
         else:
             print(f"Error loading page: {link}")
 
-    with open("data/course_data.json", "w", encoding="utf-8") as f:
+    with open("data_scraping/course_data.json", "w", encoding="utf-8") as f:
         json.dump(all_courses_data, f, ensure_ascii=False, indent=4)
 
     driver.quit()
